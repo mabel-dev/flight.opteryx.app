@@ -31,14 +31,7 @@ from app.flight import metadata
 # --- transcribed sibling contract -------------------------------------------
 
 # odata.opteryx app/auth/permissions.py -- module constants
-ODATA_DATA_ADMIN_ENTITLEMENT = "data_admin"
 ODATA_ENTITLEMENT_URN_PREFIX = "urn:opteryx:entitlement:"
-ODATA_BILLING_NAMESPACE = "platform.billing.*"
-ODATA_AUTHENTICATED_READ_RELATIONS = (
-    "platform.billing.charges_daily",
-    "platform.billing.charges_daily_by_workspace",
-)
-ODATA_ACTOR_BREAKDOWN_RELATION = "platform.billing.charges_daily_by_actor"
 
 
 # --- the constants themselves -----------------------------------------------
@@ -55,11 +48,23 @@ def test_no_local_anonymous_allowlist_survives():
 
 
 def test_billing_constants_match_odata():
-    assert permissions.DATA_ADMIN_ENTITLEMENT == ODATA_DATA_ADMIN_ENTITLEMENT
     assert permissions._ENTITLEMENT_URN_PREFIX == ODATA_ENTITLEMENT_URN_PREFIX
-    assert permissions.BILLING_NAMESPACE == ODATA_BILLING_NAMESPACE
-    assert permissions.AUTHENTICATED_READ_RELATIONS == ODATA_AUTHENTICATED_READ_RELATIONS
-    assert permissions.ACTOR_BREAKDOWN_RELATION == ODATA_ACTOR_BREAKDOWN_RELATION
+
+
+def test_no_local_platform_rule_survives():
+    # Who reads `platform.*` and which rows they see is opteryx-access's
+    # (`visibility_filters`, the implicit `platform.*` floor grant). The
+    # per-service lists that used to live here drifted between services.
+    for name in (
+        "BILLING_NAMESPACE",
+        "AUTHENTICATED_READ_RELATIONS",
+        "ACTOR_BREAKDOWN_RELATION",
+        "PLATFORM_USAGE_RELATIONS",
+        "access_policies_for_query",
+        "visibility_filters_from_claims",
+        "_DENY_ALL_ACCOUNT",
+    ):
+        assert not hasattr(permissions, name), name
 
 
 def test_read_capable_roles_are_the_librarys():
@@ -113,8 +118,8 @@ def test_anonymous_claims_get_no_policies_at_all():
     # to owner-on-everything. Covered for `session_for_claims` in
     # test_query_unit; covered here at the policy-building layer, which is
     # where the value originates.
-    assert permissions.access_policies_for_query({}) == []
-    assert permissions.access_policies_for_query({"identity": None, "policies": []}) == []
+    assert permissions.get_access_policies_from_claims({}) == []
+    assert permissions.get_access_policies_from_claims({"identity": None, "policies": []}) == []
 
 
 def test_a_callers_own_policies_are_passed_through_verbatim():
@@ -122,7 +127,7 @@ def test_a_callers_own_policies_are_passed_through_verbatim():
         "identity": "u@example.com",
         "policies": [{"id": "p1", "role": "reader", "pattern": "acme.sales.*"}],
     }
-    policies = permissions.access_policies_for_query(claims)
+    policies = permissions.get_access_policies_from_claims(claims)
     assert {"pattern": "acme.sales.*", "role": "reader", "policy": "p1"} in policies
 
 
@@ -139,7 +144,7 @@ def test_no_wildcard_owner_grant_is_ever_synthesised():
         {"identity": "u@example.com", "policies": "not-a-list"},
     ]
     for claims in shapes:
-        for policy in permissions.access_policies_for_query(claims):
+        for policy in permissions.get_access_policies_from_claims(claims):
             assert policy["pattern"] != "*", claims
 
 
@@ -156,7 +161,7 @@ def test_malformed_policies_are_dropped_not_widened():
             {"role": "reader", "pattern": "acme.sales.orders"},
         ],
     }
-    patterns = [p["pattern"] for p in permissions.access_policies_for_query(claims)]
+    patterns = [p["pattern"] for p in permissions.get_access_policies_from_claims(claims)]
     assert "acme.sales.orders" in patterns
     assert "acme.*" not in patterns
 

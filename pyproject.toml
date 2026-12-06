@@ -19,7 +19,7 @@ dependencies = [
     "opteryx-shared-services[web,storage,secrets]==0.3.5",
     "opteryx-core==0.10.4",
     "opteryx-catalog[kms]==0.4.201",
-    "opteryx-access==0.2.21",
+    "opteryx-access==0.2.22",
     "opteryx-iceberg==0.2.3",
     "protobuf>=7.36.2,<8",
     "pyarrow==26.0.1",

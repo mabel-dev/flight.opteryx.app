@@ -42,9 +42,9 @@ except ImportError:  # pragma: no cover
 
 from opteryx_catalog import OpteryxCatalog
 
-from app.auth.permissions import access_policies_for_query
 from app.auth.permissions import entitlements_from_claims
-from app.auth.permissions import visibility_filters_from_claims
+from app.auth.permissions import get_access_policies_from_claims
+from app.auth.permissions import visibility_filters_for_caller
 from opteryx_shared_services.config import get_config
 from opteryx_shared_services.logging import get_logger
 
@@ -110,7 +110,7 @@ def session_for_claims(claims: Dict[str, Any]) -> "opteryx.query_session.Session
     so Opteryx's own permission checks run against the actual caller rather than
     an empty (deny-all) context.
 
-    `access_policies` is passed through EXACTLY as `access_policies_for_query`
+    `access_policies` is passed through EXACTLY as `get_access_policies_from_claims`
     returns it -- including an empty list -- and must never be coerced to
     `None`. `opteryx.query_session.Session.__init__` checks `access_policies
     is None` (not falsiness) to decide whether to apply its own default of
@@ -133,7 +133,9 @@ def session_for_claims(claims: Dict[str, Any]) -> "opteryx.query_session.Session
     # session, so a config change reaches the connector without a redeploy.
     register_default_connector()
     identity = claims.get("identity")
-    access_policies = access_policies_for_query(claims)
+    # The token's own policies, nothing appended: `public`, `platform` and the
+    # rest every signed-in caller reads are opteryx-access implicit grants.
+    access_policies = get_access_policies_from_claims(claims)
     billing_account = claims.get("billing_account")
     _refuse_if_billing_blocked(billing_account)
     return opteryx.session(
@@ -269,7 +271,7 @@ def _execute_to_tables(
 
         _meter("count query", billing_account, usage_day, usage_allowance.count_admission)
 
-    visibility_filters = visibility_filters_from_claims(claims)
+    visibility_filters = visibility_filters_for_caller(claims)
     for morsel in session.execute_to_morsels(
         sql, max_size=max_size, visibility_filters=visibility_filters
     ):
