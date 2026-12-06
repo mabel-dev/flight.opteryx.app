@@ -34,6 +34,10 @@ dependencies = [
 dev = [
     "pytest>=8",
 ]
+# examples/adbc_query.py only -- the client-side driver, not a service dependency.
+adbc = [
+    "adbc-driver-flightsql>=1.13",
+]
 
 # opteryx-core comes from Artifact Registry (`opteryx-wheels`), never PyPI. opteryx-core's
 # `gar-*` tags publish there only (cp314, x86_64 + aarch64 - what production runs); PyPI releases

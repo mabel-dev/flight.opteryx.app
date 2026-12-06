@@ -134,6 +134,17 @@ the hood but hide the `GetFlightInfo`/`DoGet` split behind a normal SQL API.
 This script exists to make the protocol concrete and as a quick smoke test
 against a live deployment.
 
+[examples/adbc_query.py](examples/adbc_query.py) connects the way a real
+client does, through the standard ADBC Flight SQL driver (the one pandas,
+Polars and notebooks use). It lists catalogs on connect, then runs the query,
+which ADBC sends as a prepared statement. It takes the same `--url` /
+`--token` flags and environment variables:
+
+```bash
+uv pip install adbc-driver-flightsql   # or the `adbc` extra
+python examples/adbc_query.py "SELECT * FROM \$planets LIMIT 5"
+```
+
 ## Environment variables
 
 | Variable | Purpose | Default |
