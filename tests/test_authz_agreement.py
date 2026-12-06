@@ -229,7 +229,9 @@ def test_anonymous_caller_sees_only_what_the_library_lets_it_read(catalog):
             ("public", "security", "incidents"),
             ("public", "internal_only", "secrets"),
         }
-        if access.can_perform_action([], f"{catalog_name}.{schema}.{table}", "READ")
+        if access.can_perform_action(
+            [], f"{catalog_name}.{schema}.{table}", "READ", identity=None
+        )
     }
     assert _visible({}) == expected
     assert ("public", "internal_only", "secrets") not in _visible({})
