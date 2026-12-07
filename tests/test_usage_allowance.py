@@ -167,16 +167,19 @@ def test_at_the_data_allowance_is_refused(env):
         _run()
 
 
-def test_a_payg_account_is_never_metered(env):
+def test_a_payg_account_is_never_refused_but_its_bytes_are_counted(env):
+    # Never capped by an allowance, and no counter read to decide that - but
+    # its processed bytes settle onto the live counter, which jobs.opteryx
+    # checks the account's spending cap against.
     fs, _, session = env
     fs.docs[("billing_accounts", "acct_1")] = {"plan": "payg", "payment_method": {"last4": "4242"}}
-    fs.set_usage("acct_1", queries=10_000)
+    fs.set_usage("acct_1", queries=10_000, bytes_processed=100)
 
     _run({"identity": "alice", "billing_account": "acct_1"})
 
     assert session.executed == 1
-    assert not any("/usage/" in path for path in fs.reads)
-    assert fs.usage("acct_1") == {"queries": 10_000}
+    assert not any(path.endswith(ua.usage_day()) for path in fs.reads), "no counter read"
+    assert fs.usage("acct_1")["bytes_processed"] == 100 + 40_000_000
 
 
 def test_shadow_mode_runs_and_counts(env):

@@ -187,8 +187,10 @@ def _check_daily_allowance(billing_account: Optional[str]) -> Optional[str]:
     with the message intact.
 
     Returns the counter day this query is metered against, or None when the
-    payer is not capped, enforcement is off, or the check could not run (fails
-    open, logged at error level).
+    payer is the house, enforcement is off, or the check could not run (fails
+    open, logged at error level). Billed accounts are metered too, never
+    refused here: their processed bytes feed the live counter jobs.opteryx
+    checks a spending cap against.
     """
     import opteryx.exceptions as opteryx_exceptions
 
@@ -206,6 +208,8 @@ def _check_daily_allowance(billing_account: Optional[str]) -> Optional[str]:
     try:
         account = accounts.cached_account(billing_account, _accounts_db)
         plan = usage_allowance.effective_plan(billing_account, account)
+        if plan in ("payg", "prepaid"):
+            return day
         if plan != usage_allowance.PLAN_FREE:
             return None
         db = _accounts_db()
