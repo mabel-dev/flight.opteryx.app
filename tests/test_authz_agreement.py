@@ -344,3 +344,31 @@ def test_triple_shaped_policies_still_grant_visibility(catalog):
     visible = _visible(claims)
     assert ("acme", "hr", "salaries") in visible
     assert ("acme", "sales", "orders") not in visible
+
+
+def test_hidden_names_are_not_listed_but_stay_readable(catalog, monkeypatch):
+    # A schema or table starting with `_` is left out of the listing -- the
+    # same rule odata applies -- while the library still decides the read.
+    hidden_rows = [
+        metadata.DatasetRow("acme", "sales", "_orders_rollup", "TABLE"),
+        metadata.DatasetRow("acme", "_staging", "orders", "TABLE"),
+    ]
+    monkeypatch.setattr(
+        metadata,
+        "_workspace_datasets",
+        lambda db, ids: [r for r in ALL_ROWS + hidden_rows if r.catalog_name in set(ids)],
+    )
+    claims = {
+        "identity": "alice@example.com",
+        "policies": [{"id": "p1", "role": "reader", "pattern": "acme.*"}],
+    }
+    visible = _visible(claims)
+    assert ("acme", "sales", "orders") in visible
+    assert ("acme", "sales", "_orders_rollup") not in visible
+    assert ("acme", "_staging", "orders") not in visible
+    assert access.can_perform_action(
+        [access.Grant(role="reader", pattern="acme.*")],
+        "acme.sales._orders_rollup",
+        "READ",
+        identity="alice",
+    )

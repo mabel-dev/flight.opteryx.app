@@ -55,6 +55,16 @@ LISTED_BY_NAME = ("public",)
 
 TABLE_TYPES = ("TABLE", "VIEW")
 
+# A schema (collection) or table whose name starts with this is HIDDEN: left out
+# of the catalog listing, still readable by name under the same grants. The same
+# rule odata.opteryx applies to its listings (app.odata.hidden); a Flight SQL
+# client has no way to ask for hidden names, so they are simply not listed.
+HIDDEN_PREFIX = "_"
+
+
+def _is_hidden(row: "DatasetRow") -> bool:
+    return row.db_schema_name.startswith(HIDDEN_PREFIX) or row.table_name.startswith(HIDDEN_PREFIX)
+
 
 @dataclass
 class DatasetRow:
@@ -152,6 +162,9 @@ def list_visible_datasets(claims: Dict[str, Any]) -> List[DatasetRow]:
        relations beside it, exactly as the query engine (which asks the same
        library) would refuse to read them.
 
+    Rows under a hidden name (a schema or table starting with `_`) are left
+    out: see `HIDDEN_PREFIX`.
+
     Every Flight call needs a bearer token, but a verified token with no
     `sub`/`email`/`preferred_username` still reaches here with no identity
     (see `app.auth.deps._normalize_claims`). It is answered the same way,
@@ -179,7 +192,8 @@ def list_visible_datasets(claims: Dict[str, Any]) -> List[DatasetRow]:
     return [
         row
         for row in all_rows
-        if can_perform_action(
+        if not _is_hidden(row)
+        and can_perform_action(
             grants,
             f"{row.catalog_name}.{row.db_schema_name}.{row.table_name}",
             "READ",
