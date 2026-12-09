@@ -89,6 +89,14 @@ jobs:
           test "$(uname -m)" = "x86_64"
           docker build --secret id=gar_token,env=GAR_TOKEN -t "$IMAGE:${GITHUB_SHA}" .
 
+      - name: CVE gate
+        # Before the push: an image carrying a blocked CVE never reaches the registry.
+        # kev-remote: a CISA KEV CVE reachable over the network with no user interaction.
+        uses: mabel-dev/firebreak@11205d17595e57a4e5a7dc9504ae43b0948d85b6 # v1.2.0
+        with:
+          target: docker:${{ env.IMAGE }}:${{ github.sha }}
+          rules: kev-remote
+
       - name: Docker login to Artifact Registry
         # Log in with the federated access token explicitly: the gcloud credential helper does
         # not reliably pick up WIF tokens (same as odata.opteryx and jobs.opteryx).
