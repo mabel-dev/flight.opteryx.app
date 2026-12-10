@@ -156,7 +156,7 @@ def list_visible_datasets(claims: Dict[str, Any]) -> List[DatasetRow]:
        `opteryx_access.can_perform_action(..., "READ", identity=...)` with the
        caller's issued grants, so the decision is the library's, including
        its implicit grants (owner of your own personal namespace, nobody
-       else's; `public` read-only for a signed-in identity) and the cap that
+       else's; `public` has none -- it is read through an issued policy) and the cap that
        stops an issued policy reaching a reserved workspace. Per ROW rather
        than per workspace: a grant on one relation does not disclose the
        relations beside it, exactly as the query engine (which asks the same

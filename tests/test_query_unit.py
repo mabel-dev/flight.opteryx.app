@@ -26,8 +26,9 @@ def test_session_for_claims_never_passes_none_for_access_policies():
 def test_session_for_claims_authenticated_with_no_policies_also_denied():
     # Same bug, authenticated side: a valid caller whose token carries no
     # "policies" claim must not fall back to owner-of-everything either. What
-    # every signed-in caller reads anyway (`public`, `platform`) comes from
-    # opteryx-access's implicit grants inside the engine, not from here.
+    # every signed-in caller reads anyway (`platform`) comes from
+    # opteryx-access's implicit grants inside the engine, not from here; `public`
+    # comes from the `anonymous` reader policy the token carries.
     claims = {"identity": "user@example.com", "policies": [], "billing_account": "acct-1"}
     session = query.session_for_claims(claims)
     assert {"pattern": "*", "role": "owner"} not in session.context.access_policies

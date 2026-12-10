@@ -281,12 +281,18 @@ def test_a_non_read_capable_role_grants_no_visibility(catalog):
     assert not any(catalog_name == "acme" for catalog_name, _, _ in visible)
 
 
-def test_authenticated_callers_see_the_whole_public_workspace(catalog):
-    # Wider than the anonymous surface, and intentionally so: the library
-    # makes `public` readable by every signed-in identity. Pinned because the
-    # difference between the two surfaces is easy to collapse by accident.
-    claims = {"identity": "u@example.com", "policies": []}
-    assert ("public", "internal_only", "secrets") in _visible(claims)
+def test_public_is_visible_through_an_issued_policy_not_an_implicit_grant(catalog):
+    # `public` is an ordinary workspace (opteryx-access 0.2.24 removed its
+    # implicit grants): a signed-in caller sees it through the `anonymous`
+    # reader policy that every token carries (authenticate.opteryx), and sees
+    # nothing in it from identity alone.
+    without = {"identity": "u@example.com", "policies": []}
+    assert not any(catalog_name == "public" for catalog_name, _, _ in _visible(without))
+    with_policy = {
+        "identity": "u@example.com",
+        "policies": [{"role": "reader", "pattern": "public.*"}],
+    }
+    assert ("public", "internal_only", "secrets") in _visible(with_policy)
 
 
 def test_samples_and_demo_are_readable_but_not_listed(catalog):
