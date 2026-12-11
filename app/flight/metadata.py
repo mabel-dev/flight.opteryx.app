@@ -40,19 +40,6 @@ from opteryx_shared_services.logging import get_logger
 
 logger = get_logger()
 
-# Workspaces the catalog lists BY NAME, on top of the caller's own personal
-# namespace and every workspace their `policies` claim names. A listing choice,
-# not an access decision: whether any row found in one is visible is still put
-# to the library row by row, so an anonymous caller listing `public` sees only
-# what opteryx-access lets it read there.
-#
-# `public` only. `samples` and `demo` are readable through implicit grants too
-# (see `opteryx_access.implicitly_readable_workspaces`), but they are
-# deliberately UNLISTED -- implicit grants never appear in the policies claim,
-# and odata.opteryx's service document, which this catalog mirrors, unions in
-# `public` alone. Anyone can still query them; they just are not in the tree.
-LISTED_BY_NAME = ("public",)
-
 TABLE_TYPES = ("TABLE", "VIEW")
 
 # A schema (collection) or table whose name starts with this is HIDDEN: left out
@@ -149,9 +136,11 @@ def list_visible_datasets(claims: Dict[str, Any]) -> List[DatasetRow]:
     Two separate steps, and only the first is this service's:
 
     1. WHERE TO LOOK -- the caller's own `personal.<identity>` namespace,
-       every workspace their `policies` claim names, and `LISTED_BY_NAME`.
-       This shapes the catalog (it is why `samples` and `demo` are absent
-       from it) but grants nothing.
+       and every workspace their `policies` claim names -- `public` among
+       them, through the `anonymous` reader policy every token carries. This
+       shapes the catalog (it is why `samples`, read through an implicit
+       grant that never reaches the claim, is absent from it) but grants
+       nothing.
     2. WHAT IS VISIBLE -- each row found is put to
        `opteryx_access.can_perform_action(..., "READ", identity=...)` with the
        caller's issued grants, so the decision is the library's, including
@@ -182,7 +171,7 @@ def list_visible_datasets(claims: Dict[str, Any]) -> List[DatasetRow]:
     identity = claims.get("identity") or None
     grants = grants_from_claims(claims) if identity else []
 
-    workspace_ids = {_workspace_of(grant.pattern) for grant in grants} | set(LISTED_BY_NAME)
+    workspace_ids = {_workspace_of(grant.pattern) for grant in grants}
 
     all_rows: List[DatasetRow] = []
     if identity:

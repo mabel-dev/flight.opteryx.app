@@ -184,7 +184,7 @@ ALL_ROWS = [
     metadata.DatasetRow("personal", "alice@example.com", "scratch", "TABLE"),
     metadata.DatasetRow("personal", "bob@example.com", "bobs_notes", "TABLE"),
     metadata.DatasetRow("samples", "tpch_sf1", "lineitem", "TABLE"),
-    metadata.DatasetRow("demo", "planets", "moons", "TABLE"),
+    metadata.DatasetRow("demo", "planets", "moons", "TABLE"),  # dropped; reserved
 ]
 
 
@@ -224,22 +224,9 @@ def _visible(claims):
 
 def test_anonymous_caller_sees_only_what_the_library_lets_it_read(catalog):
     # Flight requires a bearer token, but one with no subject still arrives
-    # with no identity. What such a caller sees is opteryx-access's decision:
-    # in `public`, only the collections it lets an unidentified session read,
-    # never the rest of the workspace (which needs a signed-in identity).
-    expected = {
-        (catalog_name, schema, table)
-        for catalog_name, schema, table in {
-            ("public", "geopolitics", "countries"),
-            ("public", "security", "incidents"),
-            ("public", "internal_only", "secrets"),
-        }
-        if access.can_perform_action(
-            [], f"{catalog_name}.{schema}.{table}", "READ", identity=None
-        )
-    }
-    assert _visible({}) == expected
-    assert ("public", "internal_only", "secrets") not in _visible({})
+    # with no identity. Its policies are not consulted, and opteryx-access
+    # grants an unidentified session nothing implicitly, so it sees nothing.
+    assert _visible({}) == set()
 
 
 def test_anonymous_caller_cannot_widen_itself_with_policies(catalog):
@@ -295,13 +282,12 @@ def test_public_is_visible_through_an_issued_policy_not_an_implicit_grant(catalo
     assert ("public", "internal_only", "secrets") in _visible(with_policy)
 
 
-def test_samples_and_demo_are_readable_but_not_listed(catalog):
-    # Both are readable by a signed-in identity through implicit grants, but
-    # deliberately unlisted: implicit grants never appear in the policies
-    # claim, and the catalog lists `public` alone by name. Anyone can still
-    # query them -- they are just not in the tree.
+def test_samples_is_readable_but_not_listed_and_demo_is_neither(catalog):
+    # `samples` is readable by a signed-in identity through an implicit grant,
+    # but deliberately unlisted: implicit grants never appear in the policies
+    # claim. `demo` was dropped; the name is reserved and reaches nothing.
     assert access.can_perform_action([], "samples.tpch_sf1.lineitem", "READ", identity="u")
-    assert access.can_perform_action([], "demo.planets.moons", "READ", identity="u")
+    assert not access.can_perform_action([], "demo.planets.moons", "READ", identity="u")
     visible = _visible({"identity": "u@example.com", "policies": []})
     assert not any(catalog_name in {"samples", "demo"} for catalog_name, _, _ in visible)
     assert not any(catalog_name in {"samples", "demo"} for catalog_name, _, _ in _visible({}))
