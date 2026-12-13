@@ -11,9 +11,11 @@ token. `app.flight.auth_middleware` calls `require_bearer_token` directly.
 
 Hardening relative to the odata.opteryx original:
 
-* Only asymmetric signature algorithms are accepted. The algorithm named in
-  the token header is never trusted on its own, so a token cannot ask to be
-  verified as HMAC against a public key, or as `none`.
+* Only RS256 is accepted, the one algorithm authenticate.opteryx signs with.
+  The algorithm named in the token header is never trusted, so a token cannot
+  ask to be verified as HMAC against a public key, or as `none`. Verification
+  is PyJWT, not python-jose, which accepted exactly that forgery whenever the
+  key was DER (GHSA-3qf3-8w2g-rqmx) and has no fixed release.
 * Google-issued OIDC tokens are not accepted. odata.opteryx takes them from
   Cloud Tasks; nothing calls this service that way, and accepting them meant
   any Google account could authenticate whenever the JWKS fetch failed.
@@ -33,9 +35,8 @@ from typing import Dict
 from typing import Optional
 
 import requests
+import jwt
 from google.api_core import exceptions as gcp_exceptions
-from jose import JWTError
-from jose import jwt as jose_jwt
 from opteryx_shared_services.config import get_config
 from opteryx_shared_services.logging import get_logger
 
@@ -44,11 +45,14 @@ from app.secret_store import load_public_key
 
 logger = get_logger()
 
-# Asymmetric algorithms only. HS* would let a public key be used as an HMAC
-# secret; `none` would skip verification altogether.
-ALLOWED_ALGORITHMS = frozenset(
-    {"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512"}
-)
+# The only algorithm authenticate.opteryx signs with. HS* would let a public
+# key be used as an HMAC secret; `none` would skip verification altogether.
+ALLOWED_ALGORITHMS = ["RS256"]
+
+# Every refusal - bad signature, wrong algorithm, malformed key or token -
+# must be a 401, never an unhandled error. `PyJWTError` is the base of all of
+# PyJWT's; `ValueError` covers a key the crypto backend itself cannot parse.
+TOKEN_ERRORS = (jwt.PyJWTError, ValueError)
 
 # Signing keys are named by the day they were minted (`YYYYMMDD`) and expire
 # after a few days, so only a small window of dates can name a live key.
@@ -130,6 +134,19 @@ def _get_jwks(auth_url: str, kid: Optional[str]) -> Optional[dict]:
         return cached
 
 
+def _jwks_keys(doc: Optional[dict], kid: Optional[str]) -> list:
+    """The verification keys in a JWKS document that could have signed a
+    token naming `kid`: the one carrying that `kid`, or every key when the
+    token names none."""
+    if not doc:
+        return []
+    try:
+        keys = jwt.PyJWKSet.from_dict(doc).keys
+    except TOKEN_ERRORS:
+        return []
+    return [k.key for k in keys if kid is None or k.key_id == kid]
+
+
 def _plausible_dated_kid(kid: Optional[str]) -> bool:
     """True when `kid` is a `YYYYMMDD` date a live signing key could carry."""
     if not kid or not _KID_PATTERN.match(kid):
@@ -196,9 +213,9 @@ def require_bearer_token(authorization: Optional[str]) -> Dict[str, Any]:
     audience = get_config("DATA_AUDIENCE", "opteryx")
 
     try:
-        headers = jose_jwt.get_unverified_header(token)
-        claims_unverified = jose_jwt.get_unverified_claims(token)
-    except JWTError as exc:
+        headers = jwt.get_unverified_header(token)
+        claims_unverified = jwt.decode(token, options={"verify_signature": False})
+    except TOKEN_ERRORS as exc:
         raise AuthError(401, "Invalid token") from exc
 
     alg = headers.get("alg")
@@ -224,27 +241,31 @@ def require_bearer_token(authorization: Optional[str]) -> Dict[str, Any]:
             key = load_public_key(kid)
         except (RuntimeError, gcp_exceptions.GoogleAPIError):  # pragma: no cover - best effort
             key = None
-    if not key:
-        key = _get_jwks(auth_url, kid)
-    if not key:
+    keys = [key] if key else _jwks_keys(_get_jwks(auth_url, kid), kid)
+    if not keys:
         # A token we hold no key for is indistinguishable from a forged one, so
         # it is refused as unauthenticated. Not 503: that would let any made-up
         # `kid` provoke a "server error" a driver retries instead of re-prompting.
         logger.warning(f"No verification key for kid={kid!r} (secret store and JWKS)")
         raise AuthError(401, "Invalid token")
 
-    options = {"require_exp": True, "require_iss": True, "verify_nbf": True, "verify_iat": True}
-    try:
-        claims = jose_jwt.decode(
-            token,
-            key,
-            algorithms=[alg],
-            options=options,
-            issuer=issuer,
-            audience=audience,
-        )
-    except JWTError as exc:
-        logger.info(f"Token verification failed: {exc}")
-        raise AuthError(401, "Invalid token") from exc
+    # exp, nbf, iat, iss and aud are all verified by default; these must be present.
+    options = {"require": ["exp", "iss"]}
+    failure: Optional[Exception] = None
+    for candidate in keys:
+        try:
+            claims = jwt.decode(
+                token,
+                candidate,
+                algorithms=ALLOWED_ALGORITHMS,
+                options=options,
+                issuer=issuer,
+                audience=audience,
+            )
+        except TOKEN_ERRORS as exc:
+            failure = exc
+            continue
+        return _normalize_claims(claims)
 
-    return _normalize_claims(claims)
+    logger.info(f"Token verification failed: {failure}")
+    raise AuthError(401, "Invalid token") from failure
