@@ -12,12 +12,12 @@ description = "Opteryx Arrow Flight SQL Service"
 requires-python = '>=3.14'
 dependencies = [
     "cryptography==51.0.1",
-    "google-cloud-firestore==2.34.2",
-    "google-cloud-secret-manager==2.33.0",
-    "google-cloud-storage==3.17.3",
-    "gqlparser==0.0.5",
+    "google-cloud-firestore==2.34.3",
+    "google-cloud-secret-manager==2.34.0",
+    "google-cloud-storage==3.18.1",
+    "gqlparser==0.0.6",
     "opteryx-shared-services[web,storage,secrets]==0.3.5",
-    "opteryx-core==0.10.4",
+    "opteryx-core==0.10.15",
     "opteryx-catalog[kms]==0.4.201",
     "opteryx-access==0.2.25",
     "opteryx-iceberg==0.2.3",
