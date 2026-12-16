@@ -138,6 +138,8 @@ def session_for_claims(claims: Dict[str, Any]) -> "opteryx.query_session.Session
     access_policies = get_access_policies_from_claims(claims)
     billing_account = claims.get("billing_account")
     _refuse_if_billing_blocked(billing_account)
+    from opteryx_shared_services.billing.unbilled import unbilled_workspaces
+
     return opteryx.session(
         user=identity,
         access_policies=access_policies,
@@ -147,6 +149,10 @@ def session_for_claims(claims: Dict[str, Any]) -> "opteryx.query_session.Session
         # here and allowed everywhere else.
         entitlements=sorted(entitlements_from_claims(claims)),
         billing_account=billing_account,
+        # Scans of these workspaces (`public`, ...) bill zero. The platform's
+        # one rule, shared with odata, worker and the jobs estimate, so a
+        # Flight read of public data costs what every other door says it does.
+        unbilled_workspaces=unbilled_workspaces(),
     )
 
 
@@ -227,7 +233,7 @@ def _check_daily_allowance(billing_account: Optional[str]) -> Optional[str]:
         if mode == usage_allowance.MODE_SHADOW:
             logger.info(
                 f"daily allowance (shadow) would refuse {billing_account}: {refusal.reason} "
-                f"queries={usage.queries} bytes_processed={usage.bytes_processed}"
+                f"bytes_processed={usage.bytes_processed}"
             )
         else:
             raise opteryx_exceptions.PermissionsError(refusal.message)
@@ -262,18 +268,15 @@ def _execute_to_tables(
     responsibility as odata.opteryx's `interface.py`/route split.
 
     A free-tier payer is metered here, on the counters jobs also uses: refused
-    before anything runs if today's allowance is used, counted once execution
-    starts, and its processed bytes added from the session's telemetry once
-    the result is fully produced. A query that fails part-way is counted but
-    adds no bytes, as in jobs.
+    before anything runs if today's allowance is used, and its processed bytes
+    added from the session's telemetry once the result is fully produced.
+    Queries are not counted (OPX-3: usage is data stored and data processed
+    only). A query that fails part-way adds no bytes, as in jobs. A read of an
+    unbilled workspace (`public`) has `billing_bytes` 0 and so adds nothing.
     """
     session = session_for_claims(claims)
     billing_account = claims.get("billing_account")
     usage_day = _check_daily_allowance(billing_account)
-    if usage_day:
-        from opteryx_shared_services.billing import allowance as usage_allowance
-
-        _meter("count query", billing_account, usage_day, usage_allowance.count_admission)
 
     visibility_filters = visibility_filters_for_caller(claims)
     for morsel in session.execute_to_morsels(

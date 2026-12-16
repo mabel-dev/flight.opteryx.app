@@ -31,12 +31,11 @@ INDIVIDUAL = ua.STANDARD_CARDS[ua.STANDARD_INDIVIDUAL]
 @pytest.mark.parametrize(
     "plan, usage, reason",
     [
-        ("free", ua.Usage(queries=99), None),
-        ("free", ua.Usage(queries=100), ua.REASON_QUERIES),
+        ("free", ua.Usage(), None),
         ("free", ua.Usage(bytes_processed=int(0.99 * GB)), None),
         ("free", ua.Usage(bytes_processed=GB), ua.REASON_PROCESSED),
-        ("payg", ua.Usage(queries=10_000), None),
-        ("house", ua.Usage(queries=10_000), None),
+        ("payg", ua.Usage(bytes_processed=100 * GB), None),
+        ("house", ua.Usage(bytes_processed=100 * GB), None),
     ],
 )
 def test_decide_matches_jobs(plan, usage, reason):
@@ -137,26 +136,39 @@ def _run(claims=CLAIMS):
     return list(query._execute_to_tables("SELECT 1", claims))
 
 
-def test_under_the_allowance_runs_is_counted_and_settles_bytes(env):
+def test_under_the_allowance_runs_and_settles_bytes(env):
     fs, _, session = env
-    fs.set_usage("alice", queries=3, bytes_processed=100)
+    fs.set_usage("alice", bytes_processed=100)
 
     assert len(_run()) == 1
 
     assert session.executed == 1
-    assert fs.usage("alice")["queries"] == 4
     assert fs.usage("alice")["bytes_processed"] == 100 + 40_000_000
+    # OPX-3: usage is data processed, not a count of queries.
+    assert "queries" not in fs.usage("alice")
 
 
-def test_at_the_query_allowance_is_refused_before_running(env):
+def test_at_the_data_allowance_is_refused_before_running(env):
     fs, _, session = env
-    fs.set_usage("alice", queries=100)
+    fs.set_usage("alice", bytes_processed=GB)
 
-    with pytest.raises(opteryx_exceptions.PermissionsError, match="Daily query allowance used"):
+    with pytest.raises(opteryx_exceptions.PermissionsError):
         _run()
 
     assert session.executed == 0
-    assert fs.usage("alice")["queries"] == 100, "a refused query is not counted"
+    assert fs.usage("alice") == {"bytes_processed": GB}, "a refused query adds nothing"
+
+
+def test_a_free_read_settles_no_bytes(env, monkeypatch):
+    """A read of an unbilled workspace (`public`) has `billing_bytes` 0 and
+    adds nothing to the day's counter."""
+    fs, _, _ = env
+    fs.set_usage("alice", bytes_processed=100)
+    monkeypatch.setattr(query, "session_for_claims", lambda claims: _Session(billing_bytes=0))
+
+    _run()
+
+    assert fs.usage("alice") == {"bytes_processed": 100}
 
 
 def test_at_the_data_allowance_is_refused(env):
@@ -173,7 +185,7 @@ def test_a_payg_account_is_never_refused_but_its_bytes_are_counted(env):
     # checks the account's spending cap against.
     fs, _, session = env
     fs.docs[("billing_accounts", "acct_1")] = {"plan": "payg", "payment_method": {"last4": "4242"}}
-    fs.set_usage("acct_1", queries=10_000, bytes_processed=100)
+    fs.set_usage("acct_1", bytes_processed=100)
 
     _run({"identity": "alice", "billing_account": "acct_1"})
 
@@ -185,22 +197,22 @@ def test_a_payg_account_is_never_refused_but_its_bytes_are_counted(env):
 def test_shadow_mode_runs_and_counts(env):
     fs, config, session = env
     config["BILLING_ALLOWANCE_MODE"] = "shadow"
-    fs.set_usage("alice", queries=100)
+    fs.set_usage("alice", bytes_processed=GB)
 
     _run()
 
     assert session.executed == 1
-    assert fs.usage("alice")["queries"] == 101
+    assert fs.usage("alice")["bytes_processed"] == GB + 40_000_000
 
 
 def test_off_mode_does_not_meter(env):
     fs, config, _ = env
     config["BILLING_ALLOWANCE_MODE"] = "off"
-    fs.set_usage("alice", queries=100)
+    fs.set_usage("alice", bytes_processed=GB)
 
     _run()
 
-    assert fs.usage("alice") == {"queries": 100}
+    assert fs.usage("alice") == {"bytes_processed": GB}
 
 
 def test_an_unreadable_counter_fails_open(env):
@@ -212,7 +224,7 @@ def test_an_unreadable_counter_fails_open(env):
     assert session.executed == 1
 
 
-def test_a_query_that_fails_part_way_is_counted_without_bytes(env, monkeypatch):
+def test_a_query_that_fails_part_way_adds_no_bytes(env, monkeypatch):
     fs, _, _ = env
 
     class Failing(_Session):
@@ -225,7 +237,7 @@ def test_a_query_that_fails_part_way_is_counted_without_bytes(env, monkeypatch):
     with pytest.raises(opteryx_exceptions.SqlError):
         _run()
 
-    assert fs.usage("alice") == {"queries": 1, "updated_at": fs.usage("alice")["updated_at"]}
+    assert fs.usage("alice") == {}
 
 
 # --- through the server -------------------------------------------------------
@@ -235,12 +247,12 @@ def test_the_refusal_reaches_a_flight_client_as_unauthorized(flight_server, auth
     """End to end: the server's error mapping keeps the allowance message."""
     _, client = flight_server
     fs = _Firestore()
-    fs.set_usage("test-account", queries=100)
+    fs.set_usage("test-account", bytes_processed=GB)
     accounts.clear_cache()
     ua.clear_cache()
     monkeypatch.setattr("app.core._get_firestore_client", lambda *a, **k: fs)
 
-    with pytest.raises(fl.FlightUnauthorizedError, match="Daily query allowance used"):
+    with pytest.raises(fl.FlightUnauthorizedError, match="Daily data allowance used"):
         client.get_flight_info(statement_query_descriptor("SELECT name FROM $planets"), auth_options)
 
     accounts.clear_cache()
