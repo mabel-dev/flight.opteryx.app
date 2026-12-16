@@ -90,8 +90,32 @@ def _date_secret_id_for_kid(kid: str, suffix: str) -> str:
         return f"{datetime.date.today().strftime('%Y%m%d')}-{suffix}"
 
 
-@lru_cache(maxsize=16)  # the kid window in app.auth.deps spans ~9 dates
+_PUBLIC_KEYS: "dict[str, str]" = {}  # kid -> PEM, found keys only, newest last
+_PUBLIC_KEYS_MAX = 16
+
+
 def load_public_key(kid: str) -> Optional[str]:
+    """The public key (PEM) for `kid`, caching only a key that was found.
+
+    A miss is never cached. It was (lru_cache), and on 2026-12-16 one miss for
+    the day's new kid, a lookup that ran before its secret was readable or hit
+    a transient Secret Manager error, made every instance that saw it reject
+    every token signed that day until it restarted.
+    """
+    if kid in _PUBLIC_KEYS:
+        return _PUBLIC_KEYS[kid]
+    pem = _load_public_key_uncached(kid)
+    if pem:
+        _PUBLIC_KEYS[kid] = pem
+        while len(_PUBLIC_KEYS) > _PUBLIC_KEYS_MAX:
+            _PUBLIC_KEYS.pop(next(iter(_PUBLIC_KEYS)))
+    return pem
+
+
+load_public_key.cache_clear = _PUBLIC_KEYS.clear  # type: ignore[attr-defined]
+
+
+def _load_public_key_uncached(kid: str) -> Optional[str]:
     """Load only the public key (PEM) for `kid`.
 
     Returns the public PEM string, or None when no enabled, unexpired
