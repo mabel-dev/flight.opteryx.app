@@ -17,7 +17,7 @@ dependencies = [
     "google-cloud-storage==3.18.1",
     "gqlparser==0.0.6",
     "opteryx-shared-services[web,storage,secrets]==0.3.12",
-    "opteryx-core==0.10.18",
+    "opteryx-core==0.10.22",
     "opteryx-catalog[kms]==0.4.201",
     "opteryx-access==0.2.25",
     "opteryx-iceberg==0.2.3",
