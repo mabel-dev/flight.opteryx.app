@@ -7,7 +7,7 @@ took the algorithm list from the token. The gate now uses PyJWT with the
 algorithm pinned to RS256, and every refusal must be a 401, never a 500.
 
 Hermetic: an RSA keypair is generated in-process, and the boundaries the gate
-reaches for (`load_public_key`, `get_config`) are patched at the
+reaches for (`load_public_keys`, `get_config`) are patched at the
 `app.auth.deps` namespace. Nothing here touches GCP or the network.
 """
 
@@ -77,7 +77,7 @@ def signing(keypair, monkeypatch):
     private_pem, public_pem = keypair
     config = {"AUTH_URL": ISSUER, "JWT_ISSUER": ISSUER, "DATA_AUDIENCE": AUDIENCE}
     monkeypatch.setattr(deps, "get_config", lambda key, default=None: config.get(key, default))
-    monkeypatch.setattr(deps, "load_public_key", lambda kid: public_pem)
+    monkeypatch.setattr(deps, "load_public_keys", lambda kid: [public_pem])
     # No JWKS unless a test supplies one, and no cached document between tests.
     monkeypatch.setattr(deps, "_fetch_jwks", lambda auth_url, timeout=2.0: None)
     monkeypatch.setitem(deps._jwks_cache, "url", None)
@@ -146,7 +146,7 @@ def test_a_token_hmac_signed_with_our_public_key_is_401(signing, keypair, monkey
         key = load_pem_public_key(key).public_bytes(
             serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
         )
-    monkeypatch.setattr(deps, "load_public_key", lambda kid: key)
+    monkeypatch.setattr(deps, "load_public_keys", lambda kid: [key])
     signing_input, _ = _hand_built({"alg": "HS256", "typ": "JWT", "kid": KID}, _claims())
     signature = hmac.new(key, signing_input, hashlib.sha256).digest()
     _expect_401((signing_input + b"." + _b64(signature)).decode())
@@ -177,7 +177,7 @@ def test_a_token_not_yet_valid_is_401(signing):
 
 
 def test_no_public_key_available_is_401_not_a_bypass(signing, monkeypatch):
-    monkeypatch.setattr(deps, "load_public_key", lambda kid: None)
+    monkeypatch.setattr(deps, "load_public_keys", lambda kid: [])
     _expect_401(signing())
 
 
@@ -194,7 +194,7 @@ def _jwks_for(public_pem, kid=KID):
 
 @pytest.fixture
 def jwks_only(signing, keypair, monkeypatch):
-    monkeypatch.setattr(deps, "load_public_key", lambda kid: None)
+    monkeypatch.setattr(deps, "load_public_keys", lambda kid: [])
     monkeypatch.setattr(deps, "_fetch_jwks", lambda auth_url, timeout=2.0: _jwks_for(keypair[1]))
     return signing
 

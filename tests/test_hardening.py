@@ -42,13 +42,13 @@ def _no_network(monkeypatch):
 
     def fake_load_public_key(kid):
         calls["secret_store"] += 1
-        return None
+        return []
 
     def fake_fetch_jwks(auth_url, timeout=2.0):
         calls["jwks"] += 1
         return None
 
-    monkeypatch.setattr(deps, "load_public_key", fake_load_public_key)
+    monkeypatch.setattr(deps, "load_public_keys", fake_load_public_key)
     monkeypatch.setattr(deps, "_fetch_jwks", fake_fetch_jwks)
     monkeypatch.setitem(deps._jwks_cache, "url", None)
     monkeypatch.setitem(deps._jwks_cache, "doc", None)

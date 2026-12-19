@@ -41,7 +41,8 @@ from opteryx_shared_services.config import get_config
 from opteryx_shared_services.logging import get_logger
 
 from app.auth.errors import AuthError
-from app.secret_store import load_public_key
+from app.secret_store import decode_with_public_keys
+from app.secret_store import load_public_keys
 
 logger = get_logger()
 
@@ -235,13 +236,17 @@ def require_bearer_token(authorization: Optional[str]) -> Dict[str, Any]:
         )
         raise AuthError(401, "Invalid token claims")
 
-    key: Any = None
+    # Every enabled version of the kid's public key: racing signers can leave
+    # more than one, and only one of them signed this token.
+    keys: list = []
     if _plausible_dated_kid(kid):
         try:
-            key = load_public_key(kid)
+            keys = load_public_keys(kid)
         except (RuntimeError, gcp_exceptions.GoogleAPIError):  # pragma: no cover - best effort
-            key = None
-    keys = [key] if key else _jwks_keys(_get_jwks(auth_url, kid), kid)
+            keys = []
+    from_secret_store = bool(keys)
+    if not keys:
+        keys = _jwks_keys(_get_jwks(auth_url, kid), kid)
     if not keys:
         # A token we hold no key for is indistinguishable from a forged one, so
         # it is refused as unauthenticated. Not 503: that would let any made-up
@@ -251,17 +256,31 @@ def require_bearer_token(authorization: Optional[str]) -> Dict[str, Any]:
 
     # exp, nbf, iat, iss and aud are all verified by default; these must be present.
     options = {"require": ["exp", "iss"]}
+
+    def _decode(candidate: Any) -> dict:
+        return jwt.decode(
+            token,
+            candidate,
+            algorithms=ALLOWED_ALGORITHMS,
+            options=options,
+            issuer=issuer,
+            audience=audience,
+        )
+
+    if from_secret_store:
+        # Tries each version, and re-reads Secret Manager if none matches, so
+        # the per-instance cache can never pin the wrong key.
+        try:
+            claims = decode_with_public_keys(kid, keys, _decode, (jwt.InvalidSignatureError,))
+        except TOKEN_ERRORS as exc:
+            logger.info(f"Token verification failed: {exc}")
+            raise AuthError(401, "Invalid token") from exc
+        return _normalize_claims(claims)
+
     failure: Optional[Exception] = None
     for candidate in keys:
         try:
-            claims = jwt.decode(
-                token,
-                candidate,
-                algorithms=ALLOWED_ALGORITHMS,
-                options=options,
-                issuer=issuer,
-                audience=audience,
-            )
+            claims = _decode(candidate)
         except TOKEN_ERRORS as exc:
             failure = exc
             continue
