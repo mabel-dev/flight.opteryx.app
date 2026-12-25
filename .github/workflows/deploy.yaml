@@ -123,6 +123,15 @@ jobs:
           echo "image=$image" >> "$GITHUB_OUTPUT"
           echo "built: \`$image\`" | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # Here, where the image is already in the daemon: promote's sbom-record reads this SBOM
+      # back instead of pulling the image from the registry (egress, and its disk) to scan it.
+      # Only the SBOM is stored; the deploy is recorded after promote.
+      - name: Store the SBOM (opteryx.app#583)
+        uses: mabel-dev/.github/actions/sbom-record@43f2097bf15dbc87bbb848a1d90b00da799efa3a
+        with:
+          image: ${{ env.IMAGE }}:${{ github.sha }}
+          mode: sbom
+
       - name: Record what the service runs now
         id: previous
         run: |
@@ -213,21 +222,10 @@ jobs:
             --quiet
           echo "promoted: \`${{ needs.canary.outputs.revision }}\` now takes 100% of traffic" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Docker login to Artifact Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ${{ env.REGION }}-docker.pkg.dev
-          username: oauth2accesstoken
-          password: ${{ steps.auth.outputs.access_token }}
-
-      # sbom-record scans the image from this runner's Docker daemon and checks it is the one
-      # pushed, and this is not the job that built it: pull it by its tag first. The record
-      # stays after promote, so a canary that fails is never recorded as deployed.
-      - name: Pull the promoted image
-        run: docker pull "$IMAGE:${GITHUB_SHA}"
-
+      # Reads back the SBOM the build job stored, so the image is never pulled here. After
+      # promote, so a canary that fails is never recorded as deployed.
       - name: Record SBOM (opteryx.app#583)
-        uses: mabel-dev/.github/actions/sbom-record@4224446924235868654c27323d8bcde1a483a4bb
+        uses: mabel-dev/.github/actions/sbom-record@43f2097bf15dbc87bbb848a1d90b00da799efa3a
         with:
           image: ${{ env.IMAGE }}:${{ github.sha }}
           workload: //run.googleapis.com/projects/${{ env.PROJECT_ID }}/locations/${{ env.REGION }}/services/${{ env.CLOUD_RUN_SERVICE }}
