@@ -20,7 +20,7 @@ dependencies = [
     "opteryx-core==0.10.22",
     "opteryx-catalog[kms]==0.4.201",
     "opteryx-access==0.2.27",
-    "opteryx-iceberg==0.2.3",
+    "opteryx-iceberg==0.2.5",
     "protobuf>=7.36.2,<8",
     "pyarrow==26.0.1",
     "pyjwt[crypto]==2.15.1",
