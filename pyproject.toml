@@ -16,9 +16,9 @@ dependencies = [
     "google-cloud-secret-manager==2.34.0",
     "google-cloud-storage==3.18.1",
     "gqlparser==0.0.6",
-    "opteryx-core==27.1.4128",
+    "opteryx-core==27.1.4129",
     "opteryx-catalog[kms]==0.4.235",
-    "opteryx-iceberg==0.2.14",
+    "opteryx-iceberg==0.2.15",
     "opteryx-shared-services[web,storage,secrets]==0.3.12",
     "opteryx-access==0.2.28",
     "protobuf>=7.36.2,<8",
@@ -39,15 +39,15 @@ adbc = [
     "adbc-driver-flightsql>=1.13",
 ]
 
-# opteryx-core comes from Artifact Registry (`opteryx-wheels`), never PyPI. opteryx-core's
-# `gar-*` tags publish there only (cp314, x86_64 + aarch64 - what production runs); PyPI releases
-# are rarer and have gaps, so a version the SaaS needs may never be on PyPI. `explicit`: this
-# index serves opteryx-core and nothing else, and opteryx-core is never looked for on PyPI.
+# PyPI is for customers. Our services take opteryx-core, opteryx-catalog and opteryx-iceberg
+# from Artifact Registry, where the `gar-*` tags of those repos publish; a version may never be
+# on PyPI. `explicit`: this index serves the packages named below and nothing else, and they are
+# never looked for on PyPI.
 #
 # The index needs credentials: uv reads them from UV_INDEX_OPTERYX_WHEELS_USERNAME
 # (`oauth2accesstoken`) and UV_INDEX_OPTERYX_WHEELS_PASSWORD (`gcloud auth print-access-token`).
-# Install with uv: pip ignores [tool.uv.*] and would look for the pin on PyPI. There are no
-# macOS wheels in this channel.
+# Install with uv: pip ignores [tool.uv.*] and would look for the pins on PyPI. opteryx-core has
+# no macOS wheels here.
 [[tool.uv.index]]
 name = "opteryx-wheels"
 url = "https://us-east1-python.pkg.dev/mabeldev/opteryx-wheels/simple/"
@@ -56,6 +56,8 @@ authenticate = "always"
 
 [tool.uv.sources]
 opteryx-core = { index = "opteryx-wheels" }
+opteryx-catalog = { index = "opteryx-wheels" }
+opteryx-iceberg = { index = "opteryx-wheels" }
 
 [tool.isort]
 profile = "black"
