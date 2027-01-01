@@ -18,7 +18,7 @@ dependencies = [
     "gqlparser==0.0.6",
     "opteryx-core==27.1.4129",
     "opteryx-catalog[kms]==0.4.235",
-    "opteryx-iceberg==0.2.15",
+    "opteryx-iceberg==0.2.16",
     "opteryx-shared-services[web,storage,secrets]==0.3.14",
     "opteryx-access==0.2.28",
     "protobuf>=7.36.2,<8",
