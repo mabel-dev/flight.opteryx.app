@@ -40,11 +40,15 @@ try:
 except ImportError:  # pragma: no cover
     OpteryxConnector = type("OpteryxConnector", (), {})
 
+from opteryx.connectors import set_workspace_resolver
+from opteryx.connectors import set_workspace_settings_resolver
 from opteryx_catalog import OpteryxCatalog
 
 from app.auth.permissions import entitlements_from_claims
 from app.auth.permissions import get_access_policies_from_claims
 from app.auth.permissions import visibility_filters_for_caller
+from app.catalog_resolver import resolve_workspace
+from app.catalog_resolver import resolve_workspace_settings
 from opteryx_shared_services.config import get_config
 from opteryx_shared_services.logging import get_logger
 
@@ -88,6 +92,12 @@ def register_default_connector() -> None:
 
 
 register_default_connector()
+
+# Consulted before that default: a workspace bound to another catalog resolves
+# through here. Both read their configuration per call, so once is enough, and
+# opteryx-core refuses the first without the second.
+set_workspace_resolver(resolve_workspace)
+set_workspace_settings_resolver(resolve_workspace_settings)
 
 # Draken morsel size, not an Arrow batch size -- see execute_to_morsels's own
 # max_size default (65_536) in opteryx.query_session.

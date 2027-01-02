@@ -75,6 +75,9 @@ def workspaces(tmp_path, monkeypatch):
         _mkdir(tmp_path / "acme" / "assets" / "hosts") / "data.parquet",
     )
     monkeypatch.chdir(tmp_path)
+    # These workspaces are folders: they have no entry in the Opteryx catalog to look up.
+    monkeypatch.setattr(connectors, "_workspace_resolver", None)
+    monkeypatch.setattr(connectors, "_workspace_settings_resolver", None)
     monkeypatch.setattr(
         FileSystemTable,
         "workspace",
