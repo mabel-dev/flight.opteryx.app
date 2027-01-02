@@ -1,5 +1,6 @@
 """app.catalog_resolver: a workspace bound to another catalog is read from there."""
 
+import inspect
 from types import SimpleNamespace
 
 import app.catalog_resolver as catalog_resolver
@@ -10,6 +11,10 @@ from opteryx.connectors import OpteryxConnector
 from opteryx_catalog import OpteryxCatalog
 from opteryx_catalog.security import kms
 from opteryx_iceberg import IcebergMetastore
+
+
+ACCOUNT = "ws-1@opteryx-workspaces.iam.gserviceaccount.com"
+ANOTHERS = "ws-2@opteryx-workspaces.iam.gserviceaccount.com"
 
 
 def _bind(monkeypatch, binding):
@@ -44,13 +49,15 @@ def test_a_bound_workspace_is_read_from_its_own_catalog(monkeypatch):
             inject_as="auth.credential",
             preserve_sql_case=False,
             version=7,
+            google_service_account=ACCOUNT,
         ),
     )
     monkeypatch.setattr(kms, "decrypt_secret", lambda ciphertext, key: b"PLAINTEXT-SECRET")
     resolution = catalog_resolver.resolve_workspace("lake")
     assert resolution.config["catalog"] is IcebergMetastore
     assert resolution.config["auth"] == {"scope": "all", "credential": "PLAINTEXT-SECRET"}
-    assert resolution.version == 7
+    assert resolution.config["google_service_account"] == ACCOUNT
+    assert resolution.version == f"7:{ACCOUNT}"
     assert stored["auth"] == {"scope": "all"}
     # Its settings stay in the Opteryx catalog.
     settings = catalog_resolver.resolve_workspace_settings("lake")
@@ -68,3 +75,51 @@ def test_a_binding_that_cannot_be_read_is_an_error(monkeypatch):
     _bind(monkeypatch, SimpleNamespace(kind="unheard_of"))
     with pytest.raises(catalog_resolver.CatalogResolutionError):
         catalog_resolver.resolve_workspace("lake")
+
+
+def _binding(**changes):
+    fields = {
+        "kind": "iceberg",
+        "config": {},
+        "auth_mode": "ambient",
+        "preserve_sql_case": False,
+        "version": 7,
+        "google_service_account": None,
+    }
+    return SimpleNamespace(**{**fields, **changes})
+
+
+@pytest.mark.parametrize("recorded", [ACCOUNT, None])
+def test_a_customer_cannot_name_the_google_account(monkeypatch, recorded):
+    """Not in their config and not as their secret: another's would open another's catalog."""
+    monkeypatch.setattr(kms, "decrypt_secret", lambda ciphertext, key: ANOTHERS.encode())
+    named = {"config": {"google_service_account": ANOTHERS}}
+    secret = {
+        "auth_mode": "stored",
+        "ciphertext": "envelope",
+        "kms_key": "key",
+        "inject_as": "google_service_account",
+    }
+    for attempt in (named, secret):
+        _bind(monkeypatch, _binding(google_service_account=recorded, **attempt))
+        config = catalog_resolver.resolve_workspace("lake").config
+        assert config["google_service_account"] == recorded
+
+
+def test_changing_the_google_account_replaces_the_cached_connector(monkeypatch):
+    versions = set()
+    for account in (None, ACCOUNT, ANOTHERS):
+        _bind(monkeypatch, _binding(google_service_account=account))
+        versions.add(catalog_resolver.resolve_workspace("lake").version)
+    assert len(versions) == 3
+
+
+def test_other_kinds_are_not_given_a_google_account(monkeypatch):
+    """Their connectors do not take one."""
+    _bind(monkeypatch, _binding(kind="postgres", google_service_account=ACCOUNT))
+    assert "google_service_account" not in catalog_resolver.resolve_workspace("lake").config
+
+
+def test_the_iceberg_catalog_takes_the_google_account():
+    """Passed on every Iceberg query, None included."""
+    assert "google_service_account" in inspect.signature(IcebergMetastore.__init__).parameters

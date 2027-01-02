@@ -187,13 +187,22 @@ def resolve_workspace(workspace: str) -> Resolution:
             ) from exc
         _inject(config, binding.inject_as, plaintext.decode("utf-8"), workspace)
 
+    version = binding.version
+    # The workspace's own Google account, as control recorded it. Set always, None included,
+    # and after the secret, whose place in the config the customer chose: one they named
+    # would open whatever its owner was granted. Part of the version, as the record does
+    # not move the binding's.
+    if binding.kind == "iceberg":
+        config["google_service_account"] = binding.google_service_account
+        version = f"{version}:{binding.google_service_account}"
+
     logger.debug(
         "resolved workspace %s to catalog kind %s (binding version %s)",
         workspace,
         binding.kind,
-        binding.version,
+        version,
     )
-    return Resolution(connector, config, version=binding.version)
+    return Resolution(connector, config, version=version)
 
 
 def resolve_workspace_settings(workspace: str) -> Resolution:
