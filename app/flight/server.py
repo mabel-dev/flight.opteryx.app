@@ -48,6 +48,7 @@ from app.flight.auth_middleware import ClaimsMiddlewareFactory
 from app.flight.auth_middleware import claims_from_context
 from app.flight.proto import FlightSql_pb2 as fsql
 from opteryx_shared_services import platform_mode
+from opteryx_shared_services.workspace_resolver import WrongRegionError
 from opteryx_shared_services.logging import get_logger
 
 logger = get_logger()
@@ -140,6 +141,9 @@ def _map_opteryx_exception(exc: Exception) -> fl.FlightError:
     if isinstance(exc, opteryx_exceptions.PermissionsError):
         return fl.FlightUnauthorizedError(str(exc))
     if isinstance(exc, opteryx_exceptions.Error):
+        return fl.FlightServerError(str(exc))
+    # Written for the caller: it says which region's service reads the workspace.
+    if isinstance(exc, WrongRegionError):
         return fl.FlightServerError(str(exc))
     # Anything that is not one of opteryx's own, user-facing errors (a cloud
     # client error, a KeyError deep in a connector, ...) can carry internal

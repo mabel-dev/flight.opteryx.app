@@ -16,6 +16,7 @@ shows up as a failure worth acting on rather than passing unnoticed.
 import opteryx.exceptions as opteryx_exceptions
 import pyarrow.flight as fl
 import pytest
+from opteryx_shared_services.workspace_resolver import WrongRegionError
 
 from app.auth.errors import AuthError
 from app.flight import tickets
@@ -71,6 +72,12 @@ def test_non_opteryx_errors_do_not_leak_their_message():
     mapped = _map_opteryx_exception(RuntimeError("gs://internal-bucket/secret/path"))
     assert isinstance(mapped, fl.FlightServerError)
     assert "internal-bucket" not in str(mapped)
+
+
+def test_another_regions_workspace_says_where_to_read_it():
+    mapped = _map_opteryx_exception(WrongRegionError("workspace 'lake' is in aws-us-east-1"))
+    assert isinstance(mapped, fl.FlightServerError)
+    assert "workspace 'lake' is in aws-us-east-1" in str(mapped)
 
 
 def test_read_only_refusals_are_not_reported_as_permission_errors():
